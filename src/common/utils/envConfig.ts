@@ -15,6 +15,13 @@ const envSchema = z.object({
 	COMMON_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(1000),
 
 	COMMON_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(1000),
+
+	SPOTIFY_CLIENT_ID: z.string().optional(),
+	SPOTIFY_CLIENT_SECRET: z.string().optional(),
+	SOUNDCLOUD_CLIENT_ID: z.string().optional(),
+	LASTFM_API_KEY: z.string().optional(),
+	OLLAMA_VISION_MODEL: z.string().default("llava"),
+	OLLAMA_TEXT_MODEL: z.string().default("llama3"),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
