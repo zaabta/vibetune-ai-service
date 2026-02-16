@@ -1,5 +1,6 @@
 import axios from "axios";
 import { env } from "@/common/utils/envConfig";
+import { logger } from "@/server";
 
 export interface Track {
   title: string;
@@ -24,6 +25,7 @@ export class SpotifyService {
   private async getAccessToken() {
     if (this.accessToken) return this.accessToken;
 
+    logger.info("🟢 Spotify: Requesting access token...");
     const params = new URLSearchParams();
     params.append("grant_type", "client_credentials");
 
@@ -35,13 +37,15 @@ export class SpotifyService {
     });
 
     this.accessToken = response.data.access_token;
+    logger.info("✅ Spotify: Token received");
     return this.accessToken;
   }
 
   async searchTracks(query: string): Promise<Track[]> {
+    logger.info(`🟢 Spotify: Searching for "${query}"`);
     try {
       if (!this.clientId || !this.clientSecret) {
-        console.warn("Spotify credentials missing, returning empty results");
+        logger.warn("⚠️ Spotify credentials missing, returning empty results");
         return [];
       }
 
@@ -62,6 +66,8 @@ export class SpotifyService {
         id: item.id,
       }));
 
+      logger.info(`✅ Spotify: Found ${tracks.length} tracks. Fetching audio features...`);
+
       // Fetch audio features for these tracks
       for (const track of tracks) {
         if(token)
@@ -70,12 +76,13 @@ export class SpotifyService {
 
       return tracks;
     } catch (error) {
-      console.error("Spotify Search Error:", error);
+      logger.error(`❌ Spotify Search Error: ${error}`);
       return [];
     }
   }
 
   private async getAudioFeatures(trackId: string, token: string) {
+    logger.info(`🟢 Spotify: Fetching audio features for ${trackId}`);
     try {
       const response = await axios.get(`https://api.spotify.com/v1/audio-features/${trackId}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -85,7 +92,8 @@ export class SpotifyService {
         tempo: response.data.tempo,
         valence: response.data.valence,
       };
-    } catch {
+    } catch (error) {
+      logger.error(`❌ Spotify Audio Features Error: ${error}`);
       return undefined;
     }
   }

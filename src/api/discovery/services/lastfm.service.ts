@@ -1,14 +1,16 @@
 import axios from "axios";
 import { env } from "@/common/utils/envConfig";
+import { logger } from "@/server";
 import type { Track } from "./spotify.service";
 
 export class LastFMService {
   private apiKey = env.LASTFM_API_KEY;
 
   async searchTracks(query: string): Promise<Track[]> {
+    logger.info(`🔍 Last.fm: Searching for "${query}"`);
     try {
       if (!this.apiKey) {
-        console.warn("Last.fm API Key missing");
+        logger.warn("Last.fm API Key missing");
         return [];
       }
 
@@ -32,12 +34,13 @@ export class LastFMService {
         listeners: parseInt(item.listeners || "0"),
       }));
     } catch (error) {
-      console.error("Last.fm Search Error:", error);
+      logger.error(`❌ Last.fm Search Error: ${error}`);
       return [];
     }
   }
 
   async getSimilarTracks(artist: string, track: string): Promise<any[]> {
+    logger.info(`🔍 Last.fm: Getting similar tracks for "${artist} - ${track}"`);
      try {
       const response = await axios.get(`https://ws.audioscrobbler.com/2.0/`, {
         params: {
@@ -50,7 +53,8 @@ export class LastFMService {
         },
       });
       return response.data.similartracks?.track || [];
-    } catch {
+    } catch (error) {
+      logger.error(`❌ Last.fm Similar Tracks error: ${error}`);
       return [];
     }
   }

@@ -99,7 +99,7 @@ router.post("/", upload.single("image"), async (req: Request, res: Response) => 
     const allTracks: Track[] = [];
 
     const searchPromises = analysis.search_queries.flatMap(sq => [
-      // spotifyService.searchTracks(sq.query),
+      spotifyService.searchTracks(sq.query),
       soundCloudService.searchTracks(sq.query),
       musicBrainzService.searchTracks(sq.query),
       lastFMService.searchTracks(sq.query)

@@ -4,6 +4,7 @@ import { healthCheckRegistry } from "@/api/healthCheck/healthCheckRouter";
 import { userRegistry } from "@/api/user/userRouter";
 import { discoveryRegistry } from "@/api/discovery/routes/analyze.route";
 import { ollamaHealthRegistry } from "@/api/discovery/routes/health.route";
+import { soundcloudAuthRegistry } from "@/api/auth/soundcloudAuthRouter";
 
 export type OpenAPIDocument = ReturnType<OpenApiGeneratorV3["generateDocument"]>;
 
@@ -13,6 +14,7 @@ export function generateOpenAPIDocument(): OpenAPIDocument {
 		userRegistry,
 		discoveryRegistry,
 		ollamaHealthRegistry,
+		soundcloudAuthRegistry,
 	]);
 	const generator = new OpenApiGeneratorV3(registry.definitions);
 

@@ -1,5 +1,6 @@
 import ollama from "ollama";
 import { env } from "@/common/utils/envConfig";
+import { logger } from "@/server";
 
 export interface AIAnalysis {
   visual_summary: string;
@@ -25,7 +26,7 @@ export class AIService {
    */
   async checkOllamaHealth(): Promise<boolean> {
     try {
-      console.log("🔍 Checking Ollama health...");
+      logger.info("🔍 Checking Ollama health...");
       const models = await ollama.list();
       
       // Match model names more flexibly (handle both "llava" and "llava:latest")
@@ -38,14 +39,14 @@ export class AIService {
         m.name === `${env.OLLAMA_TEXT_MODEL}:latest`
       );
 
-      console.log(`✅ Ollama is running. Available models: ${models.models.map(m => m.name).join(', ')}`);
-      console.log(`Vision model (${env.OLLAMA_VISION_MODEL}): ${hasVisionModel ? '✅' : '❌'}`);
-      console.log(`Text model (${env.OLLAMA_TEXT_MODEL}): ${hasTextModel ? '✅' : '❌'}`);
+      logger.info(`✅ Ollama is running. Available models: ${models.models.map(m => m.name).join(', ')}`);
+      logger.info(`Vision model (${env.OLLAMA_VISION_MODEL}): ${hasVisionModel ? '✅' : '❌'}`);
+      logger.info(`Text model (${env.OLLAMA_TEXT_MODEL}): ${hasTextModel ? '✅' : '❌'}`);
 
       this.ollamaAvailable = hasVisionModel;
       return hasVisionModel;
     } catch (error) {
-      console.error("❌ Ollama is not available:", error);
+      logger.error("❌ Ollama is not available:", error);
       this.ollamaAvailable = false;
       return false;
     }
@@ -56,9 +57,9 @@ export class AIService {
    */
   private preprocessImage(imageBase64: string): string {
     if (imageBase64.length > 100000) {
-      console.warn(`⚠️ Image still large after auto-resize (${imageBase64.length} chars). This may cause issues.`);
+      logger.warn(`⚠️ Image still large after auto-resize (${imageBase64.length} chars). This may cause issues.`);
     } else {
-      console.log(`✅ Image size OK: ${imageBase64.length} characters`);
+      logger.info(`✅ Image size OK: ${imageBase64.length} characters`);
     }
     return imageBase64;
   }
@@ -70,7 +71,7 @@ export class AIService {
     }
 
     if (this.ollamaAvailable === false) {
-      console.warn("⚠️ Ollama not available, returning fallback analysis");
+      logger.warn("⚠️ Ollama not available, returning fallback analysis");
       return this.fallbackAnalysis;
     }
 
@@ -78,8 +79,8 @@ export class AIService {
     imageBase64 = this.preprocessImage(imageBase64);
 
     try {
-      console.log(`🤖 Starting image analysis with ${env.OLLAMA_VISION_MODEL}...`);
-      console.log(`📸 Image base64 length: ${imageBase64.length} characters`);
+      logger.info(`🤖 Starting image analysis with ${env.OLLAMA_VISION_MODEL}...`);
+      logger.info(`📸 Image base64 length: ${imageBase64.length} characters`);
       
       // Try with simpler, more concise prompt for better reliability
       const response = await ollama.chat({
@@ -106,61 +107,61 @@ export class AIService {
         },
       });
 
-      console.log("🎨 Vision model response received");
-      console.log("📝 Response content preview:", response.message.content.substring(0, 300));
+      logger.info("🎨 Vision model response received");
+      logger.info("📝 Response content preview:", response.message.content.substring(0, 300));
 
       const analysisRaw = response.message.content;
       let analysis: AIAnalysis = this.parseSafely(analysisRaw);
 
-      console.log("✅ Vision analysis successful!");
-      console.log("🎵 Mood:", analysis.mood);
-      console.log("⚡ Energy:", analysis.energy);
-      console.log("🎸 Genres:", analysis.genres.join(", "));
+      logger.info("✅ Vision analysis successful!");
+      logger.info("🎵 Mood:", analysis.mood);
+      logger.info("⚡ Energy:", analysis.energy);
+      logger.info("🎸 Genres:", analysis.genres.join(", "));
 
       // Optional: Query Enrichment with Llama 3 (skip if causing issues)
       if (env.OLLAMA_TEXT_MODEL && analysis.search_queries.length === 1) {
         try {
-          console.log(`🔄 Enriching with ${env.OLLAMA_TEXT_MODEL}...`);
+          logger.info(`🔄 Enriching with ${env.OLLAMA_TEXT_MODEL}...`);
           analysis = await this.enrichQueries(analysis);
-          console.log("✅ Query enrichment successful");
+          logger.info("✅ Query enrichment successful");
         } catch (enrichError) {
-          console.warn("⚠️ Enrichment skipped due to error:", enrichError);
+          logger.warn("⚠️ Enrichment skipped due to error:", enrichError);
         }
       }
 
       return analysis;
     } catch (error: any) {
-      console.error("❌ AI Service Error Details:");
-      console.error("Error name:", error?.name);
-      console.error("Error type:", error?.constructor?.name);
-      console.error("Error message:", error?.message);
-      console.error("Error code:", error?.code);
-      console.error("Error status:", error?.status);
-      console.error("Error status_code:", error?.status_code);
+      logger.error("❌ AI Service Error Details:");
+      logger.error("Error name:", error?.name);
+      logger.error("Error type:", error?.constructor?.name);
+      logger.error("Error message:", error?.message);
+      logger.error("Error code:", error?.code);
+      logger.error("Error status:", error?.status);
+      logger.error("Error status_code:", error?.status_code);
       
       if (error?.error) {
-        console.error("Ollama error details:", error.error);
+        logger.error("Ollama error details:", error.error);
       }
       
       if (error?.stack) {
-        console.error("Stack trace:", error.stack.split('\n').slice(0, 5).join('\n'));
+        logger.error("Stack trace:", error.stack.split('\n').slice(0, 5).join('\n'));
       }
 
       // Check if it's a memory/resource error and suggest solutions
       if (error?.message?.includes('unexpectedly stopped') || error?.message?.includes('resource limitations')) {
-        console.error("");
-        console.error("💡 SOLUTION: This image is too large for the current model.");
-        console.error("   Try one of these:");
-        console.error("   1. Resize image to 512x512 or smaller before uploading");
-        console.error("   2. Use a smaller file size (< 200KB)");
-        console.error("   3. Close other applications to free up RAM");
-        console.error("");
+        logger.error("");
+        logger.error("💡 SOLUTION: This image is too large for the current model.");
+        logger.error("   Try one of these:");
+        logger.error("   1. Resize image to 512x512 or smaller before uploading");
+        logger.error("   2. Use a smaller file size (< 200KB)");
+        logger.error("   3. Close other applications to free up RAM");
+        logger.error("");
       }
 
       // Mark Ollama as unavailable for future requests
       this.ollamaAvailable = false;
       
-      console.warn("⚠️ Returning fallback analysis due to error");
+      logger.warn("⚠️ Returning fallback analysis due to error");
       return this.fallbackAnalysis;
     }
   }
@@ -183,7 +184,7 @@ Return ONLY the updated valid JSON object.
 
       return this.parseSafely(response.message.content);
     } catch (error) {
-      console.warn("Llama 3 enrichment failed, using original LLaVA output:", error);
+      logger.warn("Llama 3 enrichment failed, using original LLaVA output:", error);
       return analysis;
     }
   }
@@ -212,7 +213,7 @@ Return ONLY the updated valid JSON object.
 
       return parsed;
     } catch (error) {
-      console.error("JSON Parse Error:", error, "Content:", content);
+      logger.error("JSON Parse Error:", error, "Content:", content);
       throw error; // Rethrow to be caught by the main try-catch
     }
   }

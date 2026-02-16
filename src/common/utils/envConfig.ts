@@ -19,6 +19,8 @@ const envSchema = z.object({
 	SPOTIFY_CLIENT_ID: z.string().optional(),
 	SPOTIFY_CLIENT_SECRET: z.string().optional(),
 	SOUNDCLOUD_CLIENT_ID: z.string().optional(),
+	SOUNDCLOUD_CLIENT_SECRET: z.string().optional(),
+	SOUNDCLOUD_REDIRECT_URI: z.string().optional().default("http://localhost:8080/auth/soundcloud/callback"),
 	LASTFM_API_KEY: z.string().optional(),
 	OLLAMA_VISION_MODEL: z.string().default("llava"),
 	OLLAMA_TEXT_MODEL: z.string().default("llama3"),
