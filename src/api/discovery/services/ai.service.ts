@@ -101,10 +101,11 @@ export class AIService {
           images: [imageBase64]
         }],
         options: {
-          temperature: 0.3, // Lower for more consistent output
-          num_predict: 200, // Reduced further
-          num_ctx: 2048,
+          temperature: 0.1, // Even lower for faster, more deterministic output
+          num_predict: 150, // Enough for simple JSON
+          num_ctx: 1024,   // Reduced context size
         },
+        keep_alive: "5m", // Keep model in memory for 5 minutes
       });
 
       logger.info("🎨 Vision model response received");
@@ -180,6 +181,11 @@ Return ONLY the updated valid JSON object.
         model: env.OLLAMA_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         format: "json",
+        options: {
+          temperature: 0.1,
+          num_predict: 150,
+        },
+        keep_alive: "5m", // Keep model in memory
       });
 
       return this.parseSafely(response.message.content);
