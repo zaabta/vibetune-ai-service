@@ -8,6 +8,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 .soundcloud-token
+.soundcloud_token.json
+*.p8
 .vscode
 Dockerfile
 .dockerignore

@@ -15,6 +15,9 @@ dist-ssr
 *.local
 .env
 .soundcloud-token
+.soundcloud_token.json
+*.p8
+apple-music-private-key.p8
 
 # Editor directories and files
 !.vscode/extensions.json
