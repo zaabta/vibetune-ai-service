@@ -1,9 +1,9 @@
 import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
-import { pino } from "pino";
 import soundcloudAuthRouter from "@/api/auth/soundcloudAuthRouter";
 import analyzeRouter from "@/api/discovery/routes/analyze.route";
+import feedbackRouter from "@/api/discovery/routes/feedback.route";
 import ollamaHealthRouter from "@/api/discovery/routes/health.route";
 import { healthCheckRouter } from "@/api/healthCheck/healthCheckRouter";
 import { userRouter } from "@/api/user/userRouter";
@@ -12,8 +12,9 @@ import errorHandler from "@/common/middleware/errorHandler";
 import rateLimiter from "@/common/middleware/rateLimiter";
 import requestLogger from "@/common/middleware/requestLogger";
 import { env } from "@/common/utils/envConfig";
+import { logger } from "@/common/utils/logger";
 
-const logger = pino({ name: "server start" });
+export { logger };
 const app: Express = express();
 // Request logging
 app.use(requestLogger);
@@ -31,6 +32,7 @@ app.use(rateLimiter);
 app.use("/health-check", healthCheckRouter);
 app.use("/users", userRouter);
 app.use("/analyze", analyzeRouter);
+app.use("/feedback", feedbackRouter);
 app.use("/ollama-health", ollamaHealthRouter);
 app.use("/auth/soundcloud", soundcloudAuthRouter);
 
@@ -40,4 +42,4 @@ app.use(openAPIRouter);
 // Error handlers
 app.use(errorHandler());
 
-export { app, logger };
+export { app };

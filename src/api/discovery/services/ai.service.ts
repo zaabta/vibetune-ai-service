@@ -1,228 +1,204 @@
 import ollama from "ollama";
 import { env } from "@/common/utils/envConfig";
-import { logger } from "@/server";
+import { logger } from "@/common/utils/logger";
+import type { VibeProfile } from "../models/vibe";
 
-export interface AIAnalysis {
-  visual_summary: string;
-  mood: string;
-  energy: "low" | "medium" | "high";
-  genres: string[];
-  search_queries: Array<{ query: string; weight: number }>;
-}
-
+/**
+ * Enhanced AI service that produces a rich VibeProfile from image analysis.
+ *
+ * Backward-compatible: still exposes the old `AIAnalysis` fields
+ * via the `toLegacyAnalysis()` helper on VibeProfile.
+ */
 export class AIService {
-  private readonly fallbackAnalysis: AIAnalysis = {
-    visual_summary: "Default fallback analysis due to AI service unavailability.",
-    mood: "Chill and Relaxed",
-    energy: "medium",
-    genres: ["lo-fi", "ambient", "indie"],
-    search_queries: [{ query: "chill acoustic study music", weight: 1.0 }],
-  };
+	private ollamaAvailable: boolean | null = null;
 
-  private ollamaAvailable: boolean | null = null;
+	private readonly fallbackProfile: VibeProfile = {
+		visualSummary: "Default fallback analysis due to AI service unavailability.",
+		scene: ["unknown"],
+		objects: [],
+		aesthetic: ["minimal"],
+		emotions: ["neutral"],
+		socialContext: "unknown",
+		timeContext: null,
+		weather: null,
+		genres: ["lo-fi", "ambient", "indie"],
+		mood: "Chill and Relaxed",
+		energy: 0.5,
+		warmth: 0.5,
+		romance: 0.3,
+		nostalgia: 0.3,
+		happiness: 0.5,
+		sadness: 0.1,
+		intensity: 0.2,
+		calmness: 0.7,
+		cinematic: 0.3,
+		confidence: 0.5,
+		searchQueries: [{ query: "chill acoustic study music", weight: 1.0, intent: "hybrid" }],
+		visual_summary: "Default fallback analysis",
+		energyLegacy: "medium",
+	};
 
-  /**
-   * Check if Ollama is running and models are available
-   */
-  async checkOllamaHealth(): Promise<boolean> {
-    try {
-      logger.info("🔍 Checking Ollama health...");
-      const models = await ollama.list();
-      
-      // Match model names more flexibly (handle both "llava" and "llava:latest")
-      const hasVisionModel = models.models.some(m => 
-        m.name.startsWith(env.OLLAMA_VISION_MODEL) || 
-        m.name === `${env.OLLAMA_VISION_MODEL}:latest`
-      );
-      const hasTextModel = models.models.some(m => 
-        m.name.startsWith(env.OLLAMA_TEXT_MODEL) || 
-        m.name === `${env.OLLAMA_TEXT_MODEL}:latest`
-      );
+	async checkOllamaHealth(): Promise<boolean> {
+		try {
+			logger.info("🔍 Checking Ollama health...");
+			const models = await ollama.list();
 
-      logger.info(`✅ Ollama is running. Available models: ${models.models.map(m => m.name).join(', ')}`);
-      logger.info(`Vision model (${env.OLLAMA_VISION_MODEL}): ${hasVisionModel ? '✅' : '❌'}`);
-      logger.info(`Text model (${env.OLLAMA_TEXT_MODEL}): ${hasTextModel ? '✅' : '❌'}`);
+			const hasVisionModel = models.models.some(
+				(m) => m.name.startsWith(env.OLLAMA_VISION_MODEL) || m.name === `${env.OLLAMA_VISION_MODEL}:latest`,
+			);
 
-      this.ollamaAvailable = hasVisionModel;
-      return hasVisionModel;
-    } catch (error) {
-      logger.error("❌ Ollama is not available:", error);
-      this.ollamaAvailable = false;
-      return false;
-    }
-  }
+			logger.info(`✅ Ollama is running. Models: ${models.models.map((m) => m.name).join(", ")}`);
+			logger.info(`Vision model (${env.OLLAMA_VISION_MODEL}): ${hasVisionModel ? "✅" : "❌"}`);
 
-  /**
-   * Validate image size (images are now pre-resized by the route)
-   */
-  private preprocessImage(imageBase64: string): string {
-    if (imageBase64.length > 100000) {
-      logger.warn(`⚠️ Image still large after auto-resize (${imageBase64.length} chars). This may cause issues.`);
-    } else {
-      logger.info(`✅ Image size OK: ${imageBase64.length} characters`);
-    }
-    return imageBase64;
-  }
+			this.ollamaAvailable = hasVisionModel;
+			return hasVisionModel;
+		} catch (error) {
+			logger.error(`❌ Ollama is not available: ${error instanceof Error ? error.message : String(error)}`);
+			this.ollamaAvailable = false;
+			return false;
+		}
+	}
 
-  async analyzeImage(imageBase64: string): Promise<AIAnalysis> {
-    // Check Ollama health if not cached
-    if (this.ollamaAvailable === null) {
-      await this.checkOllamaHealth();
-    }
+	async analyzeImage(imageBase64: string): Promise<VibeProfile> {
+		if (this.ollamaAvailable === null) {
+			await this.checkOllamaHealth();
+		}
 
-    if (this.ollamaAvailable === false) {
-      logger.warn("⚠️ Ollama not available, returning fallback analysis");
-      return this.fallbackAnalysis;
-    }
+		if (this.ollamaAvailable === false) {
+			logger.warn("⚠️ Ollama not available, returning fallback VibeProfile");
+			return this.fallbackProfile;
+		}
 
-    // Preprocess image
-    imageBase64 = this.preprocessImage(imageBase64);
+		try {
+			logger.info(`🤖 Starting image analysis with ${env.OLLAMA_VISION_MODEL}...`);
 
-    try {
-      logger.info(`🤖 Starting image analysis with ${env.OLLAMA_VISION_MODEL}...`);
-      logger.info(`📸 Image base64 length: ${imageBase64.length} characters`);
-      
-      // Try with simpler, more concise prompt for better reliability
-      const response = await ollama.chat({
-        model: env.OLLAMA_VISION_MODEL,
-        messages: [{
-          role: "user",
-          content: `You are a music mood analyzer. Look at this image and return ONLY a JSON object.
+			const response = await ollama.chat({
+				model: env.OLLAMA_VISION_MODEL,
+				messages: [
+					{
+						role: "user",
+						content: `You are VibeTune, a music mood analyzer. Analyze this image and return ONLY valid JSON.
 
 {
-  "visual_summary": "what you see in one sentence",
-  "mood": "emotional feeling",
-  "energy": "low or medium or high",
-  "genres": ["genre1", "genre2"],
-  "search_queries": [
-    {"query": "music search term", "weight": 1.0}
+  "visualSummary": "one sentence description of the image",
+  "scene": ["list", "of", "scene", "keywords"],
+  "objects": ["visible", "objects"],
+  "peopleCount": 0,
+  "activity": "main activity or null",
+  "aesthetic": ["aesthetic", "style", "words"],
+  "emotions": ["felt", "emotions"],
+  "socialContext": "solo|couple|friends|family|party|travel|work|unknown",
+  "timeContext": "time of day or null",
+  "weather": "weather or null",
+  "genres": ["music", "genres"],
+  "mood": "overall mood phrase",
+  "energy": 0.0-1.0,
+  "warmth": 0.0-1.0,
+  "romance": 0.0-1.0,
+  "nostalgia": 0.0-1.0,
+  "happiness": 0.0-1.0,
+  "sadness": 0.0-1.0,
+  "intensity": 0.0-1.0,
+  "calmness": 0.0-1.0,
+  "cinematic": 0.0-1.0,
+  "confidence": 0.0-1.0,
+  "searchQueries": [
+    {"query": "music search phrase", "weight": 0.0-1.0, "intent": "scene|emotion|genre|aesthetic|activity|hybrid"}
   ]
 }`,
-          images: [imageBase64]
-        }],
-        options: {
-          temperature: 0.1, // Even lower for faster, more deterministic output
-          num_predict: 150, // Enough for simple JSON
-          num_ctx: 1024,   // Reduced context size
-        },
-        keep_alive: "5m", // Keep model in memory for 5 minutes
-      });
+						images: [imageBase64],
+					},
+				],
+				options: {
+					temperature: 0.1,
+					num_predict: 300,
+					num_ctx: 1024,
+				},
+				keep_alive: "5m",
+			});
 
-      logger.info("🎨 Vision model response received");
-      logger.info("📝 Response content preview:", response.message.content.substring(0, 300));
+			logger.info("🎨 Vision model response received");
 
-      const analysisRaw = response.message.content;
-      let analysis: AIAnalysis = this.parseSafely(analysisRaw);
+			const raw = response.message.content;
+			const profile = this.parseVibeProfile(raw);
 
-      logger.info("✅ Vision analysis successful!");
-      logger.info("🎵 Mood:", analysis.mood);
-      logger.info("⚡ Energy:", analysis.energy);
-      logger.info("🎸 Genres:", analysis.genres.join(", "));
+			logger.info("✅ Vision analysis successful!");
+			logger.info(`🎵 Mood: ${profile.mood}`);
+			logger.info(`⚡ Energy: ${profile.energy}`);
+			logger.info(`🎸 Genres: ${profile.genres.join(", ")}`);
+			logger.info(`🔍 Queries: ${profile.searchQueries.length}`);
 
-      // Optional: Query Enrichment with Llama 3 (skip if causing issues)
-      if (env.OLLAMA_TEXT_MODEL && analysis.search_queries.length === 1) {
-        try {
-          logger.info(`🔄 Enriching with ${env.OLLAMA_TEXT_MODEL}...`);
-          analysis = await this.enrichQueries(analysis);
-          logger.info("✅ Query enrichment successful");
-        } catch (enrichError) {
-          logger.warn("⚠️ Enrichment skipped due to error:", enrichError);
-        }
-      }
+			// Add legacy fields for backward compat
+			profile.visual_summary = profile.visualSummary;
+			profile.energyLegacy = profile.energy < 0.33 ? "low" : profile.energy < 0.66 ? "medium" : "high";
 
-      return analysis;
-    } catch (error: any) {
-      logger.error("❌ AI Service Error Details:");
-      logger.error("Error name:", error?.name);
-      logger.error("Error type:", error?.constructor?.name);
-      logger.error("Error message:", error?.message);
-      logger.error("Error code:", error?.code);
-      logger.error("Error status:", error?.status);
-      logger.error("Error status_code:", error?.status_code);
-      
-      if (error?.error) {
-        logger.error("Ollama error details:", error.error);
-      }
-      
-      if (error?.stack) {
-        logger.error("Stack trace:", error.stack.split('\n').slice(0, 5).join('\n'));
-      }
+			return profile;
+		} catch (error: any) {
+			logger.error(`❌ AI Service Error: ${error?.message || String(error)}`);
+			this.ollamaAvailable = false;
+			logger.warn("⚠️ Returning fallback VibeProfile due to error");
+			return this.fallbackProfile;
+		}
+	}
 
-      // Check if it's a memory/resource error and suggest solutions
-      if (error?.message?.includes('unexpectedly stopped') || error?.message?.includes('resource limitations')) {
-        logger.error("");
-        logger.error("💡 SOLUTION: This image is too large for the current model.");
-        logger.error("   Try one of these:");
-        logger.error("   1. Resize image to 512x512 or smaller before uploading");
-        logger.error("   2. Use a smaller file size (< 200KB)");
-        logger.error("   3. Close other applications to free up RAM");
-        logger.error("");
-      }
+	private parseVibeProfile(content: string): VibeProfile {
+		// Find JSON in the response
+		const jsonStart = content.indexOf("{");
+		const jsonEnd = content.lastIndexOf("}") + 1;
 
-      // Mark Ollama as unavailable for future requests
-      this.ollamaAvailable = false;
-      
-      logger.warn("⚠️ Returning fallback analysis due to error");
-      return this.fallbackAnalysis;
-    }
-  }
+		if (jsonStart === -1 || jsonEnd === 0) {
+			throw new Error("No JSON found in AI response");
+		}
 
-  private async enrichQueries(analysis: AIAnalysis): Promise<AIAnalysis> {
-    try {
-      const prompt = `
-Enrich these music search queries based on the mood and analysis provided.
-Input analysis: ${JSON.stringify(analysis)}
+		const jsonString = content.substring(jsonStart, jsonEnd);
+		const parsed = JSON.parse(jsonString);
 
-Improve genre clarity, normalize mood/energy, and expand search_queries to be more effective for Spotify/SoundCloud.
-Return ONLY the updated valid JSON object.
-`;
+		// Merge with defaults for missing fields
+		return {
+			visualSummary: parsed.visualSummary || parsed.visual_summary || "Unknown scene",
+			scene: Array.isArray(parsed.scene) ? parsed.scene : [],
+			objects: Array.isArray(parsed.objects) ? parsed.objects : [],
+			peopleCount: typeof parsed.peopleCount === "number" ? parsed.peopleCount : undefined,
+			activity: parsed.activity || null,
+			aesthetic: Array.isArray(parsed.aesthetic) ? parsed.aesthetic : [],
+			emotions: Array.isArray(parsed.emotions) ? parsed.emotions : [],
+			socialContext: parsed.socialContext || "unknown",
+			timeContext: parsed.timeContext || null,
+			weather: parsed.weather || null,
+			genres: Array.isArray(parsed.genres) ? parsed.genres : ["ambient"],
+			mood: parsed.mood || "Neutral",
+			energy: this.clamp(parsed.energy ?? 0.5),
+			warmth: this.clamp(parsed.warmth ?? 0.5),
+			romance: this.clamp(parsed.romance ?? 0.3),
+			nostalgia: this.clamp(parsed.nostalgia ?? 0.3),
+			happiness: this.clamp(parsed.happiness ?? 0.5),
+			sadness: this.clamp(parsed.sadness ?? 0.1),
+			intensity: this.clamp(parsed.intensity ?? 0.3),
+			calmness: this.clamp(parsed.calmness ?? 0.5),
+			cinematic: this.clamp(parsed.cinematic ?? 0.3),
+			confidence: this.clamp(parsed.confidence ?? 0.5),
+			searchQueries: Array.isArray(parsed.searchQueries)
+				? parsed.searchQueries.map((q: any) => ({
+						query: String(q.query || ""),
+						weight: this.clamp(q.weight ?? 1.0),
+						intent: q.intent || "hybrid",
+					}))
+				: [{ query: "music", weight: 1.0, intent: "hybrid" as const }],
+			visual_summary: parsed.visualSummary || parsed.visual_summary || "Unknown scene",
+			energyLegacy: this.energyToLegacy(parsed.energy),
+		};
+	}
 
-      const response = await ollama.chat({
-        model: env.OLLAMA_TEXT_MODEL,
-        messages: [{ role: "user", content: prompt }],
-        format: "json",
-        options: {
-          temperature: 0.1,
-          num_predict: 150,
-        },
-        keep_alive: "5m", // Keep model in memory
-      });
+	private clamp(val: unknown, min = 0, max = 1): number {
+		const n = Number(val);
+		return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : (min + max) / 2;
+	}
 
-      return this.parseSafely(response.message.content);
-    } catch (error) {
-      logger.warn("Llama 3 enrichment failed, using original LLaVA output:", error);
-      return analysis;
-    }
-  }
-
-  private parseSafely(content: string): AIAnalysis {
-    try {
-      if (!content || content.trim() === "") {
-        throw new Error("Empty response content");
-      }
-
-      // Clean up string in case there's markdown or extra text
-      const jsonStart = content.indexOf("{");
-      const jsonEnd = content.lastIndexOf("}") + 1;
-
-      if (jsonStart === -1 || jsonEnd === 0) {
-        throw new Error("No JSON object found in response");
-      }
-
-      const jsonString = content.substring(jsonStart, jsonEnd);
-      const parsed = JSON.parse(jsonString);
-
-      // Basic validation of required fields
-      if (!parsed.mood || !parsed.search_queries) {
-        throw new Error("Missing required fields in AI response");
-      }
-
-      return parsed;
-    } catch (error) {
-      logger.error("JSON Parse Error:", error, "Content:", content);
-      throw error; // Rethrow to be caught by the main try-catch
-    }
-  }
+	private energyToLegacy(energy: unknown): "low" | "medium" | "high" {
+		const e = Number(energy);
+		if (!Number.isFinite(e)) return "medium";
+		return e < 0.33 ? "low" : e < 0.66 ? "medium" : "high";
+	}
 }
 
 export const aiService = new AIService();
